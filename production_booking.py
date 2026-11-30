@@ -135,10 +135,10 @@ def transform(df):
     df["noOfBoxesPoured"] = df["Poured"].fillna(0).astype(int)
     df["unpouredMould"] = (df["totalMould"] - df["noOfBoxesPoured"]).clip(lower=0)
 
-    # Fixed line, same as RBA's booking — ConsumptionBooking.foundryLineId is the
-    # actual persisted column; sending it flat skips the transient foundryLine/pkey
-    # indirection RBA's payload goes through for the same effect.
-    df["foundryLineId"] = FOUNDRY_LINE_ID
+    # Fixed line, sent in the same nested {"pkey": N} shape as RBA's booking to this
+    # endpoint — the flat "foundryLineId" field was rejected by the live API (HTTP 500,
+    # error.cmd.unable_to_read_json_error).
+    df["foundryLine"] = [{"pkey": FOUNDRY_LINE_ID} for _ in range(len(df))]
 
     # Bad Batch / No of Batches now come straight from query.sql's per-slot additive
     # batch counts (type='BAD' vs GOOD+BAD total), not derived from Waste.
@@ -198,14 +198,14 @@ def send_data_to_api(records):
     global _logged_in
     if not records:
         print("Nothing to send.")
-        return
+        return True
 
     # Compact, single-line dump — indent=4 turned this into hundreds of lines per
     # cycle, which under unbuffered stdout tripped Railway's per-second log rate limit.
     print(f"JSON payload being sent ({len(records)} record(s)): {json.dumps(records)}")
 
     if not _logged_in and not login():
-        return
+        return False
 
     def _post_once():
         headers = {
@@ -226,6 +226,7 @@ def send_data_to_api(records):
 
     print("Response Status Code:", response.status_code)
     print("Response Body:", response.text)
+    return response.ok
 
 
 def process_data():
@@ -240,8 +241,10 @@ def process_data():
         return
 
     print(f"Sending {len(df)} record(s) this cycle.")
-    send_data_to_api(df.to_dict(orient="records"))
-    print(f"Cycle complete: {len(df)} record(s) sent.")
+    if send_data_to_api(df.to_dict(orient="records")):
+        print(f"Cycle complete: {len(df)} record(s) sent.")
+    else:
+        print(f"Cycle FAILED: {len(df)} record(s) not accepted by the API.")
 
 
 if __name__ == "__main__":

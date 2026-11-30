@@ -28,7 +28,7 @@
         "totalMould",
         "unpouredMould",
         "noOfBoxesPoured",
-        "foundryLineId",
+        "foundryLine",
         "badBatches",
         "noOfBatches",
         "bentoniteSetPoint",
